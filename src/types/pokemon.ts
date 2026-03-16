@@ -38,6 +38,35 @@ export interface PokemonStat {
         url: string;
     };
 }
+export interface PokemonMoveVersionDetail {
+    level_learned_at: number;
+    move_learn_method: {
+        name: string;
+        url: string;
+    };
+    version_group: {
+        name: string;
+        url: string;
+    };
+}
+
+export interface PokemonMove {
+    move: {
+        name: string;
+        url: string;
+    };
+    version_group_details: PokemonMoveVersionDetail[];
+}
+
+export interface PokemonAbility {
+    ability: {
+        name: string;
+        url: string;
+    };
+    is_hidden: boolean;
+    slot: number;
+}
+
 export interface PokemonDetail {
     id: number;
     name: string;
@@ -45,5 +74,59 @@ export interface PokemonDetail {
     weight: number;
     types: PokemonType[];
     sprites: PokemonSprites;
-    stats?: PokemonStat[];
+    stats: PokemonStat[];
+    moves: PokemonMove[];
+    abilities?: PokemonAbility[];
+}
+
+export interface EvolutionDetail {
+    min_level: number | null;
+    trigger: {
+        name: string;
+        url: string;
+    };
+    item: {
+        name: string;
+        url: string;
+    } | null;
+}
+
+export interface EvolutionChainLink {
+    species: {
+        name: string;
+        url: string;
+    };
+    evolution_details: EvolutionDetail[];
+    evolves_to: EvolutionChainLink[];
+}
+
+export interface EvolutionChainResponse {
+    id: number;
+    chain: EvolutionChainLink;
+}
+
+export interface PokemonSpeciesResponse {
+    evolution_chain: {
+        url: string;
+    };
+    genera: Array<{
+        genus: string;
+        language: {
+            name: string;
+        };
+    }>;
+    gender_rate: number;
+    egg_groups: Array<{
+        name: string;
+    }>;
+    hatch_counter: number;
+}
+
+export interface EvolutionStage {
+    id: number;
+    name: string;
+    spriteUrl: string;
+    minLevel: number | null;
+    trigger: string | null;
+    itemName: string | null;
 }

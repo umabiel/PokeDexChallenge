@@ -1,223 +1,377 @@
-import React from "react";
+import React, { useState, useEffect } from 'react';
 import { StyleSheet, View, Image, ScrollView, Dimensions } from 'react-native';
-import { Modal, Portal, Text, Button, Chip } from 'react-native-paper';
+import { Modal, Portal, Text, IconButton } from 'react-native-paper';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQuery } from '@tanstack/react-query';
 import { useUI } from '../context/UIContext';
+import { getTypeColor, formatName } from '../utils/pokemon';
+import { getPokemonSpecies } from '../api/pokemonApi';
+import StatBar from './StatBar';
+import TabBar from './TabBar';
+import EvolutionTab from './EvolutionTab';
+import MovesTab from './MovesTab';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const IMAGE_SIZE = SCREEN_WIDTH * 0.5; // La imagen ocupa 50% del ancho
+const IMAGE_SIZE = SCREEN_WIDTH * 0.48;
+const IMAGE_OVERLAP = IMAGE_SIZE * 0.3;
 
-const TYPE_COLORS: Record<string, string> = {
-    fire: '#F08030',
-    water: '#6890F0',
-    grass: '#78C850',
-    electric: '#F8D030',
-    psychic: '#F85888',
-    ice: '#98D8D8',
-    dragon: '#7038F8',
-    dark: '#705848',
-    fairy: '#EE99AC',
-    normal: '#A8A878',
-    fighting: '#C03028',
-    flying: '#A890F0',
-    poison: '#A040A0',
-    ground: '#E0C068',
-    rock: '#B8A038',
-    bug: '#A8B820',
-    ghost: '#705898',
-    steel: '#B8B8D0',
-  };
+const PokemonModal: React.FC = () => {
+  const { selectedPokemon, isModalVisible, openModal, closeModal } = useUI();
+  const insets = useSafeAreaInsets();
+  const [activeTab, setActiveTab] = useState<string>('about');
 
+  const speciesQuery = useQuery({
+    queryKey: ['pokemonSpecies', selectedPokemon?.id],
+    queryFn: () => getPokemonSpecies(selectedPokemon!.id),
+    enabled: !!selectedPokemon,
+    staleTime: 1000 * 60 * 10,
+  });
 
-const formatName = (name: string): string => {
-    return name.charAt(0).toUpperCase() + name.slice(1);
-  };
-  
-  const PokemonModal: React.FC = () => {
-    const { selectedPokemon, isModalVisible, closeModal } = useUI();
-  
-    // Si no hay Pokémon seleccionado, no renderiza nada
-    // Esto evita errores al acceder a propiedades de null
-    if (!selectedPokemon) return null;
-  
-    // Intentamos usar el artwork oficial (imagen grande y de calidad)
-    // Si no existe, caemos al sprite default (más pequeño)
-    const artworkUrl =
-      selectedPokemon.sprites.other?.['official-artwork']?.front_default ||
-      selectedPokemon.sprites.front_default;
-  
-    const primaryType = selectedPokemon.types[0]?.type.name || 'normal';
-    const bgColor = TYPE_COLORS[primaryType] || '#A8A878';
-  
-    return (
-      // Portal renderiza el modal FUERA del árbol de componentes normal
-      // Esto es de React Native Paper — asegura que el modal esté
-      // por encima de todo visualmente, sin importar dónde lo pongas en el código
-      <Portal>
-        <Modal
-          testID="pokemon-modal"
-          visible={isModalVisible}
-          onDismiss={closeModal}
-          contentContainerStyle={styles.container}
-        >
-          <ScrollView bounces={false} showsVerticalScrollIndicator={false}>
-            {/* Header con color del tipo y la imagen grande */}
-            <View style={[styles.header, { backgroundColor: bgColor }]}>
-              <Text style={styles.id}>
-                #{String(selectedPokemon.id).padStart(3, '0')}
-              </Text>
+  useEffect(() => {
+    setActiveTab('about');
+  }, [selectedPokemon]);
+
+  if (!selectedPokemon) return null;
+
+  const artworkUrl =
+    selectedPokemon.sprites.other?.['official-artwork']?.front_default ||
+    selectedPokemon.sprites.front_default;
+
+  const primaryType = selectedPokemon.types[0]?.type.name || 'normal';
+  const bgColor = getTypeColor(primaryType);
+
+  // Species data
+  const species = speciesQuery.data;
+  const genus =
+    species?.genera
+      ?.find((g) => g.language.name === 'en')
+      ?.genus?.replace(' Pokémon', '') ?? '—';
+  const genderRate = species?.gender_rate ?? -1;
+  const femalePercent = genderRate >= 0 ? (genderRate / 8) * 100 : null;
+  const malePercent = femalePercent !== null ? 100 - femalePercent : null;
+  const eggGroups =
+    species?.egg_groups?.map((g) => formatName(g.name)).join(', ') ?? '—';
+  const hatchCounter = species?.hatch_counter;
+
+  // Abilities
+  const abilityNames = selectedPokemon.abilities
+    ? selectedPokemon.abilities
+        .filter((a) => !a.is_hidden)
+        .map((a) => formatName(a.ability.name.replace(/-/g, ' ')))
+        .join(', ')
+    : '—';
+
+  return (
+    <Portal>
+      <Modal
+        testID="pokemon-modal"
+        visible={isModalVisible}
+        onDismiss={closeModal}
+        dismissable
+        contentContainerStyle={styles.fullScreen}
+      >
+        <View style={[styles.container, { backgroundColor: bgColor }]}>
+          {/* Pokeball watermark */}
+          <View style={styles.pokeballWatermark}>
+            <View style={styles.pokeballOuter}>
+              <View style={styles.pokeballInner} />
+            </View>
+          </View>
+
+          {/* Header */}
+          <View style={[styles.header, { paddingTop: insets.top + 4 }]}>
+            <View style={styles.topRow}>
+              <IconButton
+                testID="modal-close-button"
+                icon="arrow-left"
+                iconColor="#FFFFFF"
+                size={24}
+                style={styles.backButton}
+                onPress={closeModal}
+              />
+            </View>
+
+            <View style={styles.nameRow}>
               <Text style={styles.name}>
                 {formatName(selectedPokemon.name)}
               </Text>
-              {artworkUrl && (
-                <Image
-                  testID="modal-pokemon-image"
-                  source={{ uri: artworkUrl }}
-                  style={styles.image}
-                  resizeMode="contain"
+              <Text style={styles.id}>
+                #{String(selectedPokemon.id).padStart(3, '0')}
+              </Text>
+            </View>
+
+            <View style={styles.typesRow}>
+              {selectedPokemon.types.map((t) => (
+                <View key={t.type.name} style={styles.typeBadge}>
+                  <Text style={styles.typeText}>
+                    {formatName(t.type.name)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Pokemon artwork — overlaps into the white card */}
+          <View style={styles.imageContainer}>
+            {artworkUrl && (
+              <Image
+                testID="modal-pokemon-image"
+                source={{ uri: artworkUrl }}
+                style={styles.image}
+                resizeMode="contain"
+              />
+            )}
+          </View>
+
+          {/* White content card */}
+          <View style={[styles.contentCard, { paddingBottom: insets.bottom }]}>
+            <View style={styles.imageSpacer} />
+
+            <TabBar
+              tabs={[
+                { value: 'about', label: 'About' },
+                { value: 'stats', label: 'Base Stats' },
+                { value: 'evolution', label: 'Evolution' },
+                { value: 'moves', label: 'Moves' },
+              ]}
+              activeTab={activeTab}
+              onTabChange={setActiveTab}
+              accentColor={bgColor}
+            />
+
+            <ScrollView
+              bounces={false}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollContent}
+            >
+              {activeTab === 'about' && (
+                <View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Species</Text>
+                    <Text style={styles.infoValue}>{genus}</Text>
+                  </View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Height</Text>
+                    <Text style={styles.infoValue}>
+                      {(selectedPokemon.height / 10).toFixed(1)} m
+                    </Text>
+                  </View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Weight</Text>
+                    <Text style={styles.infoValue}>
+                      {(selectedPokemon.weight / 10).toFixed(1)} kg
+                    </Text>
+                  </View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Abilities</Text>
+                    <Text style={styles.infoValue}>{abilityNames}</Text>
+                  </View>
+
+                  <Text style={styles.sectionTitle}>Breeding</Text>
+
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Gender</Text>
+                    {malePercent !== null ? (
+                      <View style={styles.genderRow}>
+                        <Text style={styles.genderMale}>
+                          ♂ {malePercent.toFixed(1)}%
+                        </Text>
+                        <Text style={styles.genderFemale}>
+                          ♀ {femalePercent!.toFixed(1)}%
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text style={styles.infoValue}>—</Text>
+                    )}
+                  </View>
+                  <View style={styles.infoRow}>
+                    <Text style={styles.infoLabel}>Egg Groups</Text>
+                    <Text style={styles.infoValue}>{eggGroups}</Text>
+                  </View>
+                  {hatchCounter !== undefined && (
+                    <View style={styles.infoRow}>
+                      <Text style={styles.infoLabel}>Egg Cycles</Text>
+                      <Text style={styles.infoValue}>{hatchCounter}</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {activeTab === 'stats' && (
+                <View style={styles.statsSection}>
+                  {selectedPokemon.stats.map((stat) => (
+                    <StatBar
+                      key={stat.stat.name}
+                      label={stat.stat.name}
+                      value={stat.base_stat}
+                      color={bgColor}
+                    />
+                  ))}
+                </View>
+              )}
+
+              {activeTab === 'evolution' && (
+                <EvolutionTab
+                  pokemonId={selectedPokemon.id}
+                  accentColor={bgColor}
+                  onStagePokemonLoaded={openModal}
                 />
               )}
-            </View>
-  
-            {/* Body con detalles */}
-            <View style={styles.body}>
-              <Text style={styles.sectionTitle}>Tipos</Text>
-              <View style={styles.typesRow}>
-                {selectedPokemon.types.map((t) => (
-                  // Chip de Paper — componente Material Design para tags/badges
-                  <Chip
-                    key={t.type.name}
-                    style={[
-                      styles.typeChip,
-                      { backgroundColor: TYPE_COLORS[t.type.name] || '#A8A878' },
-                    ]}
-                    textStyle={styles.typeChipText}
-                  >
-                    {formatName(t.type.name)}
-                  </Chip>
-                ))}
-              </View>
-  
-              <Text style={styles.sectionTitle}>Detalles</Text>
-              <View style={styles.detailsRow}>
-                <View style={styles.detailItem}>
-                  {/* weight viene en hectogramos, dividimos entre 10 para kg */}
-                  <Text style={styles.detailValue}>
-                    {(selectedPokemon.weight / 10).toFixed(1)} kg
-                  </Text>
-                  <Text style={styles.detailLabel}>Peso</Text>
-                </View>
-                <View style={styles.divider} />
-                <View style={styles.detailItem}>
-                  {/* height viene en decímetros, dividimos entre 10 para metros */}
-                  <Text style={styles.detailValue}>
-                    {(selectedPokemon.height / 10).toFixed(1)} m
-                  </Text>
-                  <Text style={styles.detailLabel}>Altura</Text>
-                </View>
-              </View>
-  
-              <Button
-                testID="modal-close-button"
-                mode="contained"
-                onPress={closeModal}
-                style={styles.closeButton}
-                buttonColor={bgColor}
-              >
-                Cerrar
-              </Button>
-            </View>
-          </ScrollView>
-        </Modal>
-      </Portal>
-    );
-  };
-  
-  const styles = StyleSheet.create({
-    container: {
-      backgroundColor: '#FFFFFF',
-      marginHorizontal: 24,
-      borderRadius: 24,
-      overflow: 'hidden',
-      maxHeight: '85%',    // No ocupa toda la pantalla — se ve como modal real
-    },
-    header: {
-      alignItems: 'center',
-      paddingTop: 24,
-      paddingBottom: 16,
-      borderBottomLeftRadius: 32,
-      borderBottomRightRadius: 32,
-    },
-    id: {
-      fontSize: 14,
-      fontWeight: '700',
-      color: 'rgba(255,255,255,0.7)',
-    },
-    name: {
-      fontSize: 28,
-      fontWeight: '700',
-      color: '#FFFFFF',
-      marginTop: 4,
-    },
-    image: {
-      width: IMAGE_SIZE,
-      height: IMAGE_SIZE,
-      marginTop: 8,
-    },
-    body: {
-      padding: 24,
-    },
-    sectionTitle: {
-      fontSize: 18,
-      fontWeight: '700',
-      color: '#333',
-      marginBottom: 12,
-      marginTop: 8,
-    },
-    typesRow: {
-      flexDirection: 'row',
-      gap: 8,
-      marginBottom: 16,
-    },
-    typeChip: {
-      borderRadius: 20,
-    },
-    typeChipText: {
-      color: '#FFFFFF',
-      fontWeight: '600',
-      fontSize: 14,
-    },
-    detailsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: '#F5F5F5',
-      borderRadius: 16,
-      paddingVertical: 20,
-      marginBottom: 24,
-    },
-    detailItem: {
-      flex: 1,
-      alignItems: 'center',
-    },
-    detailValue: {
-      fontSize: 20,
-      fontWeight: '700',
-      color: '#333',
-    },
-    detailLabel: {
-      fontSize: 14,
-      color: '#999',
-      marginTop: 4,
-    },
-    divider: {
-      width: 1,
-      height: 40,
-      backgroundColor: '#DDD',
-    },
-    closeButton: {
-      borderRadius: 12,
-      paddingVertical: 4,
-    },
-  });
-  
-  export default PokemonModal;
+
+              {activeTab === 'moves' && (
+                <MovesTab
+                  moves={selectedPokemon.moves}
+                  accentColor={bgColor}
+                />
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+    </Portal>
+  );
+};
+
+const styles = StyleSheet.create({
+  fullScreen: {
+    flex: 1,
+    margin: 0,
+    padding: 0,
+  },
+  container: {
+    flex: 1,
+  },
+  pokeballWatermark: {
+    position: 'absolute',
+    right: -20,
+    top: '22%',
+    opacity: 0.15,
+  },
+  pokeballOuter: {
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    borderWidth: 10,
+    borderColor: '#FFFFFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  pokeballInner: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 8,
+    borderColor: '#FFFFFF',
+  },
+  header: {
+    paddingHorizontal: 20,
+  },
+  topRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  backButton: {
+    marginLeft: -8,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    marginLeft: 4,
+    marginTop: 4,
+  },
+  name: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  id: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.7)',
+  },
+  typesRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+    marginLeft: 4,
+  },
+  typeBadge: {
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 16,
+  },
+  typeText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 13,
+  },
+  imageContainer: {
+    alignItems: 'center',
+    marginTop: 12,
+    marginBottom: -IMAGE_OVERLAP,
+    zIndex: 10,
+  },
+  image: {
+    width: IMAGE_SIZE,
+    height: IMAGE_SIZE,
+  },
+  imageSpacer: {
+    height: IMAGE_OVERLAP,
+  },
+  contentCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+  },
+  scrollContent: {
+    paddingHorizontal: 24,
+    paddingBottom: 24,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    paddingVertical: 8,
+  },
+  infoLabel: {
+    width: 100,
+    fontSize: 14,
+    color: '#999',
+    fontWeight: '500',
+  },
+  infoValue: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#333',
+  },
+  genderRow: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  genderMale: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#6890F0',
+  },
+  genderFemale: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#EE99AC',
+    marginLeft: 16,
+  },
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#333',
+    marginTop: 20,
+    marginBottom: 8,
+  },
+  statsSection: {
+    paddingBottom: 24,
+  },
+});
+
+export default PokemonModal;

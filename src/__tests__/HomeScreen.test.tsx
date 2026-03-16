@@ -1,59 +1,25 @@
 import React from 'react';
 import { jest } from '@jest/globals';
-import { render, waitFor } from '@testing-library/react-native';
-import axios from 'axios';
+import { render, waitFor, fireEvent } from '@testing-library/react-native';
 import HomeScreen from '../screens/HomeScreen';
 import { createWrapper } from './testUtils';
 import { mockPokemonList } from './mocks/pokemonData';
 
-// jest.mock reemplaza el módulo COMPLETO de axios por una versión falsa
-// Todos los métodos (get, post, create, etc.) se convierten en jest.fn()
-// que puedes controlar: qué devuelven, cuántas veces se llamar`on, etc.
-jest.mock('axios');
-const mockedAxios = axios as jest.Mocked<typeof axios>;
+jest.mock('../api/pokemonApi', () => ({
+  getPokemonPage: jest.fn(),
+  POKEMON_LIMIT: 20,
+}));
 
-// Nuestro código usa axios.create() para crear una instancia
-// Necesitamos que esa instancia también esté mockeada
-// Esto crea un objeto falso que imita la instancia de axios
-const mockAxiosInstance = {
-  get: jest.fn(),
-  interceptors: {
-    request: { use: jest.fn(), eject: jest.fn() },
-    response: { use: jest.fn(), eject: jest.fn() },
-  },
-};
-
-// Cuando nuestro código llame axios.create(), recibirá nuestro mock
-mockedAxios.create.mockReturnValue(mockAxiosInstance as any);
-
-// Helper: configura los mocks para simular una respuesta exitosa completa
-// Primero el endpoint de lista, luego un GET por cada Pokémon de detalle
-const mockSuccessfulResponse = () => {
-  mockAxiosInstance.get
-    // Primera llamada: GET /pokemon?limit=20 → devuelve la lista
-    .mockResolvedValueOnce({
-      data: {
-        results: mockPokemonList.map((p) => ({
-          name: p.name,
-          url: `https://pokeapi.co/api/v2/pokemon/${p.id}`,
-        })),
-      },
-    })
-    // Siguientes 3 llamadas: GET /pokemon/{id} → detalle de cada uno
-    .mockResolvedValueOnce({ data: mockPokemonList[0] })
-    .mockResolvedValueOnce({ data: mockPokemonList[1] })
-    .mockResolvedValueOnce({ data: mockPokemonList[2] });
-};
+import { getPokemonPage } from '../api/pokemonApi';
+const mockedGetPokemonPage = getPokemonPage as jest.MockedFunction<typeof getPokemonPage>;
 
 describe('HomeScreen', () => {
-  // beforeEach se ejecuta ANTES de cada test
-  // Limpia todos los mocks para que un test no contamine al siguiente
   beforeEach(() => {
     jest.clearAllMocks();
   });
 
-  it('renders the screen title and search bar', async () => {
-    mockSuccessfulResponse();
+  it('renderiza el titulo de la pantalla y la barra de busqueda', async () => {
+    mockedGetPokemonPage.mockResolvedValueOnce(mockPokemonList);
 
     const { Wrapper } = createWrapper();
     const { getByText, getByTestId } = render(
@@ -62,16 +28,12 @@ describe('HomeScreen', () => {
       </Wrapper>
     );
 
-    // Estos elementos son estáticos — no dependen de la API
-    // No necesitan waitFor porque se renderizan inmediatamente
-    expect(getByText('Pokédex')).toBeTruthy();
+    expect(getByText('Pokedex')).toBeTruthy();
     expect(getByTestId('search-bar')).toBeTruthy();
   });
 
-  it('displays loading indicator while fetching data', async () => {
-    // Este mock NUNCA resuelve — simula un request que está en vuelo
-    // new Promise(() => {}) es una promesa que queda pendiente eternamente
-    mockAxiosInstance.get.mockReturnValue(new Promise(() => {}));
+  it('muestra indicador de carga mientras obtiene datos', async () => {
+    mockedGetPokemonPage.mockReturnValue(new Promise(() => {}));
 
     const { Wrapper } = createWrapper();
     const { getByTestId } = render(
@@ -80,12 +42,11 @@ describe('HomeScreen', () => {
       </Wrapper>
     );
 
-    // Mientras la API "carga", debe aparecer el loading indicator
     expect(getByTestId('loading-indicator')).toBeTruthy();
   });
 
-  it('displays Pokemon list after successful API response', async () => {
-    mockSuccessfulResponse();
+  it('muestra la lista de Pokemon tras respuesta exitosa de la API', async () => {
+    mockedGetPokemonPage.mockResolvedValueOnce(mockPokemonList);
 
     const { Wrapper } = createWrapper();
     const { getByText } = render(
@@ -94,9 +55,6 @@ describe('HomeScreen', () => {
       </Wrapper>
     );
 
-    // waitFor reintenta la aserción hasta que pase o timeout (default 1s)
-    // Es necesario porque la API es async — los datos no aparecen
-    // en el primer render, sino después de que la promesa se resuelve
     await waitFor(() => {
       expect(getByText('Bulbasaur')).toBeTruthy();
       expect(getByText('Charmander')).toBeTruthy();
@@ -104,9 +62,8 @@ describe('HomeScreen', () => {
     });
   });
 
-  it('displays error state when API call fails', async () => {
-    // mockRejectedValueOnce simula un request que falla
-    mockAxiosInstance.get.mockRejectedValueOnce(new Error('Network Error'));
+  it('muestra estado de error cuando falla la llamada a la API', async () => {
+    mockedGetPokemonPage.mockRejectedValueOnce(new Error('Network Error'));
 
     const { Wrapper } = createWrapper();
     const { getByTestId } = render(
@@ -115,10 +72,64 @@ describe('HomeScreen', () => {
       </Wrapper>
     );
 
-    // Después de que falla, deben aparecer el contenedor de error y el botón retry
     await waitFor(() => {
       expect(getByTestId('error-container')).toBeTruthy();
       expect(getByTestId('retry-button')).toBeTruthy();
+    });
+  });
+
+  it('filtra la lista de Pokemon al usar la barra de busqueda', async () => {
+    mockedGetPokemonPage.mockResolvedValueOnce(mockPokemonList);
+
+    const { Wrapper } = createWrapper();
+    const { getByTestId, getByText, queryByText } = render(
+      <Wrapper>
+        <HomeScreen />
+      </Wrapper>
+    );
+
+    await waitFor(() => {
+      expect(getByText('Bulbasaur')).toBeTruthy();
+    });
+
+    fireEvent.changeText(getByTestId('search-bar'), 'pika');
+
+    // Esperar a que el debounce de 300ms se ejecute y la lista se re-filtre
+    await waitFor(() => {
+      expect(getByText('Pikachu')).toBeTruthy();
+      expect(queryByText('Bulbasaur')).toBeNull();
+      expect(queryByText('Charmander')).toBeNull();
+    });
+  });
+
+  it('abre el modal al presionar una card de Pokemon y lo cierra', async () => {
+    mockedGetPokemonPage.mockResolvedValueOnce(mockPokemonList);
+
+    const { Wrapper } = createWrapper();
+    const { getByTestId, getByText, queryByTestId } = render(
+      <Wrapper>
+        <HomeScreen />
+      </Wrapper>
+    );
+
+    await waitFor(() => {
+      expect(getByText('Bulbasaur')).toBeTruthy();
+    });
+
+    // Presionar la card de Bulbasaur (id=1)
+    fireEvent.press(getByTestId('pokemon-card-1'));
+
+    await waitFor(() => {
+      expect(getByTestId('pokemon-modal')).toBeTruthy();
+      // Verificar que los datos del pokemon aparecen en el modal (peso en kg)
+      expect(getByText('6.9 kg')).toBeTruthy();
+    });
+
+    // Cerrar el modal
+    fireEvent.press(getByTestId('modal-close-button'));
+
+    await waitFor(() => {
+      expect(queryByTestId('pokemon-modal')).toBeNull();
     });
   });
 });
